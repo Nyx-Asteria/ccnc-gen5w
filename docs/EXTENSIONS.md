@@ -72,7 +72,8 @@ app in the ccNC style, see [Building apps for ccNC](DEVELOPING-APPS.md).
 | Name, `value` | Yes, value large | Yes | Yes |
 | `lines`, `progress` | Yes; with a bar, only the second line (or the first, if it's the only one) | No | Yes, without buttons |
 | `icon` | Yes, up to 192 x 192; without one, your app's icon | No | No |
-| `button` (up to three) | No | No | Yes |
+| `button` (up to three) | Yes, when wide enough | No | Yes |
+| `detail(label, value)` (up to four) | Wider cards reveal more | No | No |
 | `on` | Accent border | Accent border | Accent border |
 
 A tap opens your app, or calls `onTap(id, null)` if you set `.onTap()`. A widget should make sense in every size: put the
@@ -88,14 +89,30 @@ Home keeps the driver's card order and each card's chosen width per profile. In 
 on a widget to choose its width (one to four card slots, depending on screen size); neighboring cards
 reflow to the next page when necessary. The arrows on a compatible app tile offer its built-in widgets
 or the Home widgets declared by that app. Collapse an expanded app to restore the original tile in place.
-Resizing ordinary cards changes their available space, not the content contract: dedicated richer layouts and
-size-dependent widget data are outside this change. A widget can also be added independently with Add Widget. On the welcome page, long-press a card and
+Larger cards use a horizontal layout for the primary value, artwork, additional information and controls.
+An extension can add up to four `detail(label, value)` pairs; narrower cards show fewer pairs and very
+narrow cards keep their existing rendering. The existing `button(id, label, on)` controls also appear when
+there is room for readable touch targets. Home calls `onTap(id, buttonId)` for those controls, and a tap
+elsewhere still uses the existing widget/app behavior. The host decides the layout from the actual card
+dimensions, so a merged welcome card also works. A widget can also be added independently with Add Widget. On the welcome page, long-press a card and
 choose a Both Cards variant to fill the combined area; selecting an ordinary card restores the split layout.
 
 The optional overload `widget(id, name, home, quickControl, minSpan, preferredSpan)` declares a minimum
 and preferred width for app pages (1–4). Existing widgets default to one slot. On narrow screens the
 available columns cap both values. The driver can choose a different supported width. The existing
-Quick Control renderer is unchanged.
+Quick Control renderer is unchanged. No API version change is required: the new optional arrays are ignored
+by older hosts, and existing extensions continue to work without modification.
+
+```java
+return new Widget().value("72%").lines("Charging", "")
+        .detail("Range", "210 mi")
+        .detail("Time left", "35 min")
+        .button("refresh", "Refresh", false);
+```
+
+Values should be real current state, not placeholders disguised as measurements. Use `widgetChanged`
+when they change, and keep each button ID stable. Live surfaces keep the normal fallback and don't expose
+controls that might become covered by video.
 
 ### Live surface widgets (Home only)
 

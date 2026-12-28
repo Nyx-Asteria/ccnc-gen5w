@@ -34,13 +34,15 @@ final class QuickClimate {
     volatile dev.ccnc.common.TempRange range = dev.ccnc.common.TempRange.SAFE;
 
     private final Listener cb;
+    private final boolean allowDemo;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private HandlerThread thread;
     private Handler work;
     private IBinder service;
     private boolean registered;
 
-    QuickClimate(Listener cb) { this.cb = cb; }
+    QuickClimate(Listener cb) { this(cb, true); }
+    QuickClimate(Listener cb, boolean allowDemo) { this.cb = cb; this.allowDemo = allowDemo; }
 
     private final Binder listener = new Binder() {
         @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) {
@@ -96,7 +98,7 @@ final class QuickClimate {
                 service = (IBinder) Class.forName("android.os.ServiceManager").getMethod("getService", String.class)
                         .invoke(null, "com.hkmc.micom.datc");
             } catch (Throwable t) { service = null; }
-            if (service == null) { demo(); return; }
+            if (service == null) { if (allowDemo) demo(); else changed(); return; }
             registered = tx(1);
             if (!registered) Log.i(TAG, "climate readout: register failed");
             readRange();

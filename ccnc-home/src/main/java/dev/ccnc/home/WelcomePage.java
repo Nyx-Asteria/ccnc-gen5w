@@ -101,6 +101,12 @@ final class WelcomePage extends View {
     private Bitmap phoneArt;
     // What the phone is playing (CarPlay / Android Auto / Bluetooth audio): shown on the phone widget in place of the plain status.
     private String npTitle, npArtist;
+    private String mediaTitle, mediaArtist, mediaSource = "";
+    private QuickClimate climate;
+    private Bitmap mediaArt;
+    private boolean mediaRadio, mediaPlaying;
+    private int mediaProgress = -1;
+    private long mediaPosition = -1, mediaDuration = -1;
     private Bitmap npArt;
     private android.graphics.BitmapShader npShader;
     private String phoneTitle = "Phone", phoneLine = "", phoneName;
@@ -158,6 +164,29 @@ final class WelcomePage extends View {
         npArtist = artist;
         npPlaying = on;
         changed();
+    }
+
+    /** The current source, not just phone audio. No fabricated station/track when it is unavailable. */
+    void setMedia(NowPlaying n) {
+        String name = n.valid ? n.title : null;
+        boolean radio = n.action.contains("radio"), playing = n.playing();
+        int progress = n.duration > 0 && n.position >= 0 && !radio ? (int) Math.min(100, 100.0 * n.position / n.duration) : -1;
+        long pos = progress < 0 ? -1 : n.position / 1000, total = progress < 0 ? -1 : n.duration / 1000;
+        String source = n.action.contains("dipoaudio") ? "CarPlay" : n.action.contains("gpmaudio") ? "Android Auto"
+                : n.action.contains("btaudio") ? "Bluetooth" : n.action.contains("sxmradio") ? "SiriusXM"
+                : radio ? "Radio" : n.action.contains("usb") ? "USB" : "Media";
+        if (TextUtils.equals(name, mediaTitle) && TextUtils.equals(n.artist, mediaArtist)
+                && mediaArt == n.art && mediaRadio == radio && mediaPlaying == playing
+                && mediaPosition == pos && mediaDuration == total && mediaSource.equals(source)) return;
+        mediaTitle = name; mediaArtist = n.artist; mediaArt = n.art; mediaRadio = radio; mediaPlaying = playing;
+        mediaProgress = progress; mediaPosition = pos; mediaDuration = total; mediaSource = source;
+        changed();
+    }
+
+    void setClimate(QuickClimate climate) { this.climate = climate; changed(); }
+
+    private static String mediaTime(long sec) {
+        return sec < 0 ? "--" : String.format(Locale.US, "%d:%02d", sec / 60, sec % 60);
     }
 
     /** Battery % and range for the EV card (-1 = unknown); while charging, minutes left and the limit (-1 = unknown). */
@@ -352,6 +381,7 @@ final class WelcomePage extends View {
             RichWidget.Data d = richData(kind);
             if (d != null) { rich.draw(c, b, d); return; }
         }
+        if ("media".equals(kind) || "radio".equals(kind) || "climate".equals(kind)) { drawMediaCompact(c, b, richData(kind)); return; }
         if (ext) { drawExt(c, b, kind); return; }
         if (kind.equals("weather")) drawWeather(c, b);
         else if (kind.equals("ev") || kind.equals("charging")) drawEv(c, b);
@@ -384,6 +414,28 @@ final class WelcomePage extends View {
             }
             return d;
         }
+        if (kind.equals("climate")) {
+            QuickClimate q = climate;
+            boolean known = q != null && q.known;
+            d = new RichWidget.Data("Climate", known ? q.text(true) : "--", known ? q.power ? "On" : "Off" : "");
+            d.image = dev.ccnc.common.Art.icon(getContext(), "climate");
+            if (known) d.details(new String[]{"Passenger", "Fan", "Mode", "Temperature link"},
+                    new String[]{q.text(false), q.power ? String.valueOf(q.fan) : "Off",
+                    q.auto ? "Auto" : "Manual", q.synced ? "Synced" : "Separate"});
+            return d;
+        }
+        if (kind.equals("media") || kind.equals("radio")) {
+            boolean radio = kind.equals("radio"), available = mediaTitle != null && (!radio || mediaRadio);
+            d = new RichWidget.Data(radio ? "Radio" : "Now Playing", available ? mediaTitle : radio ? "Not playing" : "No media",
+                    available ? mediaArtist : "");
+            if (available) {
+                d.image = mediaArt; d.progress = mediaProgress;
+                d.details(new String[]{"Source", "Playback", "Elapsed", "Duration"},
+                        new String[]{mediaSource, mediaPlaying ? "Playing" : "Paused", mediaTime(mediaPosition), mediaTime(mediaDuration)});
+                d.ids = new String[]{"previous", "next"}; d.buttons = new String[]{radio ? "Seek down" : "Previous", radio ? "Seek up" : "Next"};
+            } else d.image = dev.ccnc.common.Art.icon(getContext(), radio ? "media_radio" : "media");
+            return d;
+        }
         if (kind.equals("weather")) {
             d = new RichWidget.Data(dev.ccnc.common.Lang.t("Weather"), temp.isEmpty() ? "--" : temp, condition);
             d.image = weatherIcon;
@@ -413,6 +465,20 @@ final class WelcomePage extends View {
             return d.details(new String[]{"Drive time", "Battery used"}, new String[]{duration(tripMin), tripSocUsed < 0 ? "--" : tripSocUsed + "%"});
         }
         return null; // week retains the existing chart; app shortcuts retain their artwork
+    }
+
+    private void drawMediaCompact(Canvas c, RectF b, RichWidget.Data d) {
+        float pad = Math.min(24 * dp, b.width() * .10f), avail = Math.max(1, b.width() - 2 * pad), x = b.left + pad;
+        float icon = Math.min(iconSize(b), b.height() * .25f);
+        if (d.image != null && !boxPicture) {
+            tmp.set(x, b.top + pad, x + icon, b.top + pad + icon);
+            c.drawBitmap(d.image, null, tmp, bmp);
+        }
+        title.setTextSize(18 * dp); fit(title, d.title, avail);
+        c.drawText(TextUtils.ellipsize(d.title, title, avail, TextUtils.TruncateAt.END).toString(), x, b.top + pad + icon + 28 * dp, title);
+        big.setTextSize(28 * dp); fit(big, d.value, avail);
+        c.drawText(TextUtils.ellipsize(d.value, big, avail, TextUtils.TruncateAt.END).toString(), x, b.bottom - pad - 32 * dp, big);
+        sub.setTextSize(16 * dp); line(c, nz(d.line), x, b.bottom - pad, avail);
     }
 
     /** Size of a welcome card, for the card chooser's previews (0 x 0 before the first layout). */

@@ -265,7 +265,7 @@ final class AppRepo {
     /** The welcome page's cards, for the app pages too: hidden until the owner adds one (Add Widget in edit mode). */
     static final String[][] CARDS = {
             {"dynamic", "Dynamic"}, {"weather", "Weather"}, {"phone", "Phone & Now Playing"}, {"ev", "EV Battery"}, {"trip", "Trip"},
-            {"week", "Weekly Trips"}};
+            {"week", "Weekly Trips"}, {"media", "Now Playing"}, {"radio", "Radio"}, {"climate", "Climate"}};
 
     static String cardKey(String kind) { return "dev.ccnc.home/card." + kind; }
 
@@ -433,8 +433,15 @@ final class AppRepo {
         String pkg = e.component.getPackageName();
         if ("dev.ccnc.weather".equals(pkg) || "com.hkmc.telematics.weather".equals(pkg)) list.add("weather");
         if ("dev.ccnc.phone".equals(pkg) || "com.hkmc.bluetooth".equals(pkg)
-                || "dev.ccnc.media".equals(pkg) || "com.hkmc.av.app.mediagate".equals(pkg)
                 || e.kind == Icons.Kind.PROJECTION) list.add("phone");
+        if ("dev.ccnc.media".equals(pkg) || "com.hkmc.av.app.mediagate".equals(pkg)
+                || "com.daudio.av.app.btaudio.ui".equals(pkg) || "com.daudio.av.app.usbmusic".equals(pkg)) {
+            list.add("media");
+            // Keep the existing Media -> Phone choice valid for saved layouts.
+            if ("dev.ccnc.media".equals(pkg) || "com.hkmc.av.app.mediagate".equals(pkg)) list.add("phone");
+        }
+        if ("dev.ccnc.radio".equals(pkg) || "com.hkmc.av.app.radiona".equals(pkg)) list.add("radio");
+        if ("dev.ccnc.climate".equals(pkg) || "com.hkmc.telematics.service.apps.climate".equals(pkg)) list.add("climate");
         if (EV_PKG.equals(pkg) || PHEV_PKG.equals(pkg) || STOCK_EV_PKG.equals(pkg) || STOCK_PHEV_PKG.equals(pkg)) {
             list.add("ev"); list.add("trip"); list.add("week");
         }

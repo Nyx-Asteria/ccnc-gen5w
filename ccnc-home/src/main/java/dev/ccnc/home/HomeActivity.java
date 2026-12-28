@@ -442,6 +442,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         handler.removeCallbacks(dayNightTick);
         if (nowPlaying != null) nowPlaying.stop();
         resumed = false;
+        watchWidgetClimate();
         clearLiveWidgets();
         if (cardChooser != null) { cardChooser.dismiss(); cardChooser = null; }
         showExt();
@@ -557,6 +558,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private void applyNowPlaying(NowPlaying n) {
         boolean show = n.valid && n.title != null && n.fromPhone();
         welcome.setNowPlaying(show ? n.title : null, show ? n.artist : null, show ? n.art : null, n.playing());
+        welcome.setMedia(n);
         streamingCard(n);
     }
 
@@ -650,7 +652,24 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     }
 
     /** Other apps' widgets are read while Home is in front: the welcome cards' and the app pages'. */
+    private QuickClimate widgetClimate;
+
+    private void watchWidgetClimate() {
+        boolean want = resumed && ("climate".equals(welcome.wide)
+                || welcome.wide.isEmpty() && ("climate".equals(welcome.slots[0]) || "climate".equals(welcome.slots[1])));
+        if (resumed) for (AppRepo.Entry e : entries) if ("climate".equals(e.widget)) want = true;
+        if (want && widgetClimate == null) {
+            widgetClimate = new QuickClimate(new QuickClimate.Listener() {
+                @Override public void onClimate() { welcome.setClimate(widgetClimate); }
+            }, demo);
+            widgetClimate.start();
+        } else if (!want && widgetClimate != null) {
+            widgetClimate.stop(); widgetClimate = null; welcome.setClimate(null);
+        }
+    }
+
     private void showExt() {
+        watchWidgetClimate();
         List<String> keys = new ArrayList<String>();
         if (resumed) {
             if (landing) {
@@ -829,7 +848,19 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private final Handler evHandler = new Handler();   // its own: drag-and-drop clears `handler`
 
     @Override public void onWidgetButton(String kind, String button) {
-        if (kind != null && dev.ccnc.common.Extensions.is(kind)) ExtWidgets.get(this).tap(kind, button);
+        if (kind != null && dev.ccnc.common.Extensions.is(kind)) { ExtWidgets.get(this).tap(kind, button); return; }
+        if (!("media".equals(kind) || "radio".equals(kind)) || nowPlaying == null || !nowPlaying.valid
+                || nowPlaying.title == null || !("previous".equals(button) || "next".equals(button))) return;
+        final String source = nowPlaying.action;
+        final boolean radio = "radio".equals(kind);
+        final boolean next = "next".equals(button);
+        new Thread(new Runnable() { @Override public void run() {
+            // Never dispatch a seek when the original source has already changed.
+            int mode = dev.ccnc.common.CarMedia.currentMode(HomeActivity.this);
+            if (mode < 0 || !dev.ccnc.common.CarMedia.isCurrentSource(HomeActivity.this, source)
+                    || radio && !source.contains("radio")) return;
+            dev.ccnc.common.CarMedia.seek(HomeActivity.this, next);
+        } }, "ccncWidgetSeek").start();
     }
 
     @Override public void onWidgetButton(AppRepo.Entry e, String button) {
@@ -837,6 +868,16 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     }
 
     @Override public void onSlotTapped(int slot, String kind) {
+        if (kind.equals("media") || kind.equals("radio") || kind.equals("climate")) {
+            final String[] pkgs = "radio".equals(kind) ? new String[]{"dev.ccnc.radio", "com.hkmc.av.app.radiona"}
+                    : "climate".equals(kind) ? new String[]{"dev.ccnc.climate", "com.hkmc.telematics.service.apps.climate"}
+                    : new String[]{"dev.ccnc.media", "com.hkmc.av.app.mediagate"};
+            for (String pkg : pkgs) {
+                Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+                if (i != null) { launch(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), kind); return; }
+            }
+            return;
+        }
         if (kind.equals("weather")) onWeatherTapped();
         else if (kind.startsWith("ext/")) {
             ExtWidgets x = ExtWidgets.get(this);
@@ -871,6 +912,9 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         if (!welcome.slots[1 - slot].equals("dynamic")) cards.add(new String[]{"dynamic", dev.ccnc.common.Lang.t("Dynamic")});
         cards.add(new String[]{"weather", dev.ccnc.common.Lang.t("Weather")});
         cards.add(new String[]{"phone", dev.ccnc.common.Lang.t("Phone & Now Playing")});
+        cards.add(new String[]{"media", "Now Playing"});
+        cards.add(new String[]{"radio", "Radio"});
+        cards.add(new String[]{"climate", "Climate"});
         cards.add(new String[]{"ev", dev.ccnc.common.Lang.t("EV Battery")});
         cards.add(new String[]{"trip", dev.ccnc.common.Lang.t("Trip")});
         if (demo || repo.isEv()) cards.add(new String[]{"week", dev.ccnc.common.Lang.t("Weekly Trips")});
