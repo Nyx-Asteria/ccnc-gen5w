@@ -178,6 +178,9 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             @Override public void draw(android.graphics.Canvas c, android.graphics.RectF r, CardView v, boolean down) {
                 welcome.drawCard(c, r, widgetShown(v.entry), -1, down);
             }
+            @Override public String button(CardView v, float x, float y) {
+                return welcome.buttonAt(new android.graphics.RectF(0, 0, v.getWidth(), v.getHeight()), widgetShown(v.entry), x, y);
+            }
         };
         loadSlots();
 
@@ -824,6 +827,14 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     } };
 
     private final Handler evHandler = new Handler();   // its own: drag-and-drop clears `handler`
+
+    @Override public void onWidgetButton(String kind, String button) {
+        if (kind != null && dev.ccnc.common.Extensions.is(kind)) ExtWidgets.get(this).tap(kind, button);
+    }
+
+    @Override public void onWidgetButton(AppRepo.Entry e, String button) {
+        onWidgetButton(widgetShown(e), button);
+    }
 
     @Override public void onSlotTapped(int slot, String kind) {
         if (kind.equals("weather")) onWeatherTapped();

@@ -20,6 +20,7 @@ final class CardView extends View {
         void onOpen(AppRepo.Entry e);
         void onGear(AppRepo.Entry e);
         void onEdit(AppRepo.Entry e, CardView v);
+        void onWidgetButton(AppRepo.Entry e, String button);
     }
 
     final AppRepo.Entry entry;
@@ -46,6 +47,7 @@ final class CardView extends View {
     private float downX, downY;
     private Theme drawnTheme;
     private boolean gearDown;
+    private String downButton, upButton;
     private boolean editMode;
     private boolean lifted; // dragged card: full opacity, no dimming
 
@@ -77,11 +79,15 @@ final class CardView extends View {
         });
         setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) {
-                if (CardView.this.entry.stackBack != null) {
+                if (downButton != null) {
+                    if (downButton.equals(upButton) && !editMode) listener.onWidgetButton(entry, downButton);
+                } else if (upButton != null) { /* started outside the control: do not open */ }
+                else if (CardView.this.entry.stackBack != null) {
                     // A stack is two half-height cards: the touch lands on the top or the bottom one.
                     CardView.this.listener.onOpen(downY > getHeight() / 2f ? CardView.this.entry.stackBack : CardView.this.entry);
                 } else if (gearDown && inGear(downX, downY)) CardView.this.listener.onGear(CardView.this.entry);
                 else CardView.this.listener.onOpen(CardView.this.entry);
+                downButton = upButton = null;
             }
         });
     }
@@ -152,8 +158,16 @@ final class CardView extends View {
             downY = ev.getY();
             gearDown = inGear(downX, downY);
             stackDown = downY > getHeight() / 2f ? 1 : 0;
+            downButton = widgetButton(downX, downY); upButton = null;
+        } else if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
+            upButton = widgetButton(ev.getX(), ev.getY());
         }
         return super.onTouchEvent(ev);
+    }
+
+    private String widgetButton(float x, float y) {
+        if (editMode || entry.stackBack != null || entry.widget == null || widgets == null) return null;
+        return widgets.button(this, x, y);
     }
 
     @Override protected void drawableStateChanged() {
@@ -293,7 +307,7 @@ final class CardView extends View {
     }
 
     /** Draws a welcome-page card (entry.widget) in {@code r}: set by HomeActivity. */
-    interface WidgetDrawer { void draw(Canvas c, RectF r, CardView v, boolean down); }
+    interface WidgetDrawer { void draw(Canvas c, RectF r, CardView v, boolean down); String button(CardView v, float x, float y); }
     static WidgetDrawer widgets;
 
     private void editOutline(Canvas c, float r, Theme t) {

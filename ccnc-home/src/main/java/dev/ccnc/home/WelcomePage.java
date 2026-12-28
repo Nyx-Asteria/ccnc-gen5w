@@ -37,6 +37,7 @@ final class WelcomePage extends View {
     interface Listener {
         void onSlotTapped(int slot, String kind);
         void onSlotLongPressed(int slot);
+        void onWidgetButton(String kind, String button);
     }
 
     /** What each card shows (see the class comment). */
@@ -62,6 +63,8 @@ final class WelcomePage extends View {
     private final String[] appLabel = {"", ""};
 
     private final float dp;
+    private final RichWidget rich;
+    private String pressedButton, pressedKind;
     private final Listener listener;
     private final TextPaint greet = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint clock = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -106,6 +109,7 @@ final class WelcomePage extends View {
         super(c);
         this.listener = listener;
         dp = c.getResources().getDisplayMetrics().density;
+        rich = new RichWidget(dp, bold, regular);
         greet.setTypeface(regular);
         clock.setTypeface(regular);
         ampm.setTypeface(bold);
@@ -243,6 +247,8 @@ final class WelcomePage extends View {
                 pressed = !wide.isEmpty() ? (wideBox.contains(x, y) ? 1 : 0)
                         : boxes[0].contains(x, y) ? 1 : boxes[1].contains(x, y) ? 2 : 0;
                 longFired = false;
+                pressedKind = pressed == 0 ? null : wide.isEmpty() ? shown(pressed - 1) : wide;
+                pressedButton = pressed == 0 ? null : buttonAt(hitBox(pressed - 1), pressedKind, x, y);
                 removeCallbacks(longPress);
                 if (pressed != 0) postDelayed(longPress, android.view.ViewConfiguration.getLongPressTimeout());
                 invalidate();
@@ -255,7 +261,13 @@ final class WelcomePage extends View {
                 int p = pressed;
                 pressed = 0;
                 invalidate();
-                if (!longFired && p != 0 && hitBox(p - 1).contains(x, y)) listener.onSlotTapped(p - 1, wide.isEmpty() ? tapKind(p - 1) : opens(wide));
+                if (!longFired && p != 0 && hitBox(p - 1).contains(x, y)) {
+                    String kind = wide.isEmpty() ? shown(p - 1) : wide;
+                    String button = buttonAt(hitBox(p - 1), kind, x, y);
+                    if (pressedButton != null) {
+                        if (pressedButton.equals(button) && kind.equals(pressedKind)) listener.onWidgetButton(kind, button);
+                    } else if (button == null) listener.onSlotTapped(p - 1, opens(kind));
+                }
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 removeCallbacks(longPress);
@@ -336,6 +348,10 @@ final class WelcomePage extends View {
     void drawCard(Canvas c, RectF b, String kind, int slot, boolean down) {
         boolean ext = kind.startsWith("ext/");
         drawBox(c, b, down, "welcome:" + kind);
+        if (rich.fits(b)) {
+            RichWidget.Data d = richData(kind);
+            if (d != null) { rich.draw(c, b, d); return; }
+        }
         if (ext) { drawExt(c, b, kind); return; }
         if (kind.equals("weather")) drawWeather(c, b);
         else if (kind.equals("ev") || kind.equals("charging")) drawEv(c, b);
@@ -343,6 +359,60 @@ final class WelcomePage extends View {
         else if (kind.equals("week")) drawWeek(c, b);
         else if (kind.startsWith("app:")) drawApp(c, b, slot);
         else drawPhone(c, b);
+    }
+
+    String buttonAt(RectF b, String kind, float x, float y) {
+        if (kind == null || !rich.fits(b)) return null;
+        return rich.buttonAt(b, richData(kind), x, y);
+    }
+
+    private RichWidget.Data richData(String kind) {
+        RichWidget.Data d;
+        if (kind.startsWith("ext/")) {
+            ExtWidgets ex = ExtWidgets.get(getContext());
+            dev.ccnc.common.Extensions.Item item = ExtWidgets.item(getContext(), kind);
+            dev.ccnc.common.Extensions.State st = ex.state(kind);
+            // A live surface can cover the fallback at any time: do not offer hidden buttons.
+            d = new RichWidget.Data(item == null ? "Widget" : item.label,
+                    st == null ? "--" : st.value, st == null ? "" : st.line1);
+            d.image = ex.icon(kind);
+            if (st != null) {
+                d.details(st.detailLabels, st.detailValues);
+                if (d.labels.length == 0 && !st.line2.isEmpty()) d.line = st.line1.isEmpty() ? st.line2 : st.line1 + " · " + st.line2;
+                d.progress = st.progress; d.on = st.on; d.busy = ex.busy(kind);
+                if (item == null || !item.live) { d.ids = st.buttonIds; d.buttons = st.buttons; d.buttonOn = st.buttonOn; }
+            }
+            return d;
+        }
+        if (kind.equals("weather")) {
+            d = new RichWidget.Data(dev.ccnc.common.Lang.t("Weather"), temp.isEmpty() ? "--" : temp, condition);
+            d.image = weatherIcon;
+            return d.details(new String[]{"Location", "Condition"}, new String[]{place, condition});
+        }
+        if (kind.equals("phone") || kind.equals("music")) {
+            String connection = phoneName == null || phoneName.isEmpty() ?
+                    ("Phone".equals(phoneTitle) ? "Not connected" : phoneTitle) : phoneName;
+            d = new RichWidget.Data(phoneTitle, npTitle != null ? npTitle : connection,
+                    npTitle != null ? npArtist : phoneLine);
+            d.image = npArt != null && npTitle != null ? npArt : phoneArt;
+            d.drawable = phoneLogo;
+            return d.details(new String[]{"Device", "Playback"}, new String[]{connection,
+                    npTitle == null ? "No media" : npPlaying ? "Playing" : "Paused"});
+        }
+        if (kind.equals("ev") || kind.equals("charging")) {
+            d = new RichWidget.Data(evCharging ? "Charging" : "Battery", evSoc < 0 ? "--" : evSoc + "%", "");
+            d.image = dev.ccnc.common.Art.icon(getContext(), "ev");
+            d.progress = evSoc;
+            return d.details(new String[]{"Range", "Charge limit", "Time left", "State"},
+                    new String[]{evRange < 0 ? "--" : evRange + (evKm ? " km" : " mi"),
+                    evLimit <= 0 ? "--" : evLimit + "%", evCharging ? duration(evRemMin) : "--", evCharging ? "Charging" : "Not charging"});
+        }
+        if (kind.equals("trip")) {
+            d = new RichWidget.Data("Trip", tripDist < 0 ? "--" : tripDist + (tripKm ? " km" : " mi"), "");
+            d.image = dev.ccnc.common.Art.icon(getContext(), "navi");
+            return d.details(new String[]{"Drive time", "Battery used"}, new String[]{duration(tripMin), tripSocUsed < 0 ? "--" : tripSocUsed + "%"});
+        }
+        return null; // week retains the existing chart; app shortcuts retain their artwork
     }
 
     /** Size of a welcome card, for the card chooser's previews (0 x 0 before the first layout). */
