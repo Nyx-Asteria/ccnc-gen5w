@@ -242,6 +242,7 @@ public abstract class CcncExtension extends ContentProvider {
         private final Bundle b = new Bundle();
         private final List<String> ids = new ArrayList<String>(), names = new ArrayList<String>();
         private final List<Boolean> ons = new ArrayList<Boolean>();
+        private final List<String> detailLabels = new ArrayList<String>(), detailValues = new ArrayList<String>();
 
         /** The main thing it says, short: "Open", "72%". */
         public Widget value(String s) { b.putString("value", s); return this; }
@@ -255,7 +256,13 @@ public abstract class CcncExtension extends ContentProvider {
         public Widget on(boolean on) { b.putBoolean("on", on); return this; }
         /** A tap on it calls {@link CcncExtension#onTap} instead of opening your app. */
         public Widget onTap() { b.putBoolean("tap", true); return this; }
-        /** A button, up to three (Quick Control, Medium size), names up to 16 characters. */
+        /** A labeled secondary value, up to four. Wider Home cards show more; older hosts ignore these. */
+        public Widget detail(String label, String value) {
+            if (detailLabels.size() < 4) { detailLabels.add(label); detailValues.add(value); }
+            return this;
+        }
+
+        /** A button, up to three (wide Home cards and Medium Quick Control), names up to 16 characters. */
         public Widget button(String id, String name, boolean on) { ids.add(id); names.add(name); ons.add(on); return this; }
 
         private Bundle bundle() {
@@ -264,6 +271,8 @@ public abstract class CcncExtension extends ContentProvider {
             b.putStringArray("button_ids", ids.toArray(new String[0]));
             b.putStringArray("buttons", names.toArray(new String[0]));
             b.putBooleanArray("button_on", on);
+            b.putStringArray("detail_labels", detailLabels.toArray(new String[0]));
+            b.putStringArray("detail_values", detailValues.toArray(new String[0]));
             return b;
         }
     }

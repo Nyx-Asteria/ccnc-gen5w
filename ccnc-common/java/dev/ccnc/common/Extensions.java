@@ -171,7 +171,9 @@ public final class Extensions {
         public boolean on;
         /** A tap goes to the app (TAP) instead of opening it. */
         public boolean tap;
-        /** Up to three buttons (Quick Control, Medium). */
+        /** Up to four labeled secondary values (wide Home cards). */
+        public String[] detailLabels = {}, detailValues = {};
+        /** Up to three buttons (wide Home cards and Medium Quick Control). */
         public String[] buttonIds = {}, buttons = {};
         public boolean[] buttonOn = {};
 
@@ -191,6 +193,15 @@ public final class Extensions {
                 s.buttonIds[i] = ids[i]; s.buttons[i] = clean(names[i], 16);
                 s.buttonOn[i] = on != null && i < on.length && on[i];
             }
+            String[] labels = b.getStringArray("detail_labels"), values = b.getStringArray("detail_values");
+            List<String> dl = new ArrayList<String>(), dv = new ArrayList<String>();
+            int count = labels == null || values == null ? 0 : Math.min(4, Math.min(labels.length, values.length));
+            for (int i = 0; i < count; i++) {
+                String label = clean(labels[i], 24), value = clean(values[i], 32);
+                if (label.isEmpty() || value.isEmpty()) continue;
+                dl.add(label); dv.add(value);
+            }
+            s.detailLabels = dl.toArray(new String[0]); s.detailValues = dv.toArray(new String[0]);
             return s;
         }
     }

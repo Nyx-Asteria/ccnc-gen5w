@@ -75,6 +75,8 @@ public final class GarageExtension extends CcncExtension {
         if (id.equals("door")) {
             boolean open = Garage.open(getContext());
             return new Widget().value(open ? "Open" : "Closed").on(open).onTap()
+                    .detail("Door", open ? "Open" : "Closed")
+                    .detail("Ceiling light", Garage.light(getContext()) + "%")
                     .button("open", "Open", open).button("close", "Close", !open);
         }
         if (id.equals("light")) {
