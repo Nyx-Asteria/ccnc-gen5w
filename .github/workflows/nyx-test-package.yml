@@ -1,0 +1,96 @@
+name: Nyx ccNC test package
+
+on:
+  workflow_dispatch:
+  repository_dispatch:
+    types: [build-ccnc-test]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [feature/expandable-live-widgets]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nyx-ccnc-test
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: >-
+      github.repository == 'Nyx-Asteria/ccnc-gen5w' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_branch == 'feature/expandable-live-widgets'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out fork build automation
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check out trusted widget source
+        uses: actions/checkout@v5
+        with:
+          repository: Nyx-Asteria/ccnc-gen5w
+          ref: ${{ github.event.workflow_run.head_sha || 'feature/expandable-live-widgets' }}
+          path: source
+          persist-credentials: false
+      - name: Prepare real build artwork from released baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/JacobPantuso/ccnc-gen5w/releases/download/v2.1.2.1/ccnc.gen5w-2.1.2.1-nemesis-package.zip \
+            -o "$RUNNER_TEMP/ccnc-baseline.zip"
+          python3 tools/test-build/restore-assets.py "$RUNNER_TEMP/ccnc-baseline.zip" source
+      - uses: ./source/.github/actions/setup-android
+      - name: Run off-car unit tests
+        shell: bash
+        working-directory: source
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mksh
+          bash ci/unit-tests.sh
+      - name: Sign and assemble the normal Gen5W package
+        shell: bash
+        working-directory: source
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          CCNC_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CCNC_KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          set +x
+          : "${ANDROID_KEYSTORE_BASE64:?Configure ANDROID_KEYSTORE_BASE64 in Actions Secrets}"
+          : "${CCNC_KEYSTORE_PASS:?Configure ANDROID_KEYSTORE_PASSWORD}"
+          : "${CCNC_KEYSTORE_ALIAS:?Configure ANDROID_KEY_ALIAS}"
+          if [[ -n "$ANDROID_KEY_PASSWORD" && "$ANDROID_KEY_PASSWORD" != "$CCNC_KEYSTORE_PASS" ]]; then
+            echo "ccNC's normal builder needs a key with the same key/store password (PKCS12 recommended)." >&2
+            exit 1
+          fi
+          umask 077
+          export CCNC_KEYSTORE="$RUNNER_TEMP/ccnc-test.p12"
+          trap 'rm -f "$CCNC_KEYSTORE"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$CCNC_KEYSTORE"
+          unset ANDROID_KEYSTORE_BASE64 ANDROID_KEY_PASSWORD
+          CCNC_CERT_SHA256=$(keytool -exportcert -keystore "$CCNC_KEYSTORE" -alias "$CCNC_KEYSTORE_ALIAS" \
+            -storepass:env CCNC_KEYSTORE_PASS | sha256sum | cut -d' ' -f1)
+          export CCNC_CERT_SHA256
+          V="2.1.2.$((1000 + GITHUB_RUN_NUMBER))" NO_VOICE=1 bash livepatch/gen5w/mkgen5w.sh
+          git rev-parse HEAD > livepatch/gen5w/dist/source-commit.txt
+      - name: Upload installable test packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: ccnc-gen5w-test-${{ github.run_number }}
+          path: |
+            source/livepatch/gen5w/dist/ccnc.gen5w-*-nemesis-package.zip
+            source/livepatch/gen5w/dist/ccnc.gen5w-*-nemesis.zip
+            source/livepatch/gen5w/dist/ccnc.gen5w-*.sha256
+            source/livepatch/gen5w/dist/source-commit.txt
+          if-no-files-found: error
+          retention-days: 14
